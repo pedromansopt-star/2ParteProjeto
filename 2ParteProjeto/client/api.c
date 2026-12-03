@@ -6,10 +6,114 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <time.h>
+#include <errno.h>
 
 #include "api.h"
 #include "parser.h"
+#include "filesystem.h"
 
+
+static int req_fd = -1;
+static int resp_fd = -1;
+static char saved_req_pipe[MAX_PIPE_PATH_LENGTH];
+static char saved_resp_pipe[MAX_PIPE_PATH_LENGTH];
+
+// Copia uma string para um buffer de tamanho fixo garantindo padding com '\0'
+static void copy_fixed_string(char *dst, const char *src, size_t size) {
+    memset(dst, 0, size);
+    if (src != NULL) {
+        snprintf(dst, size, "%s", src);
+    }
+}
+
+int cloudIst_connect (char const *req_pipe_path, char const
+*resp_pipe_path, char const *server_pipe_path, unsigned int
+client_id){
+    if (strlen(req_pipe_path) >= MAX_PIPE_PATH_LENGTH || strlen(resp_pipe_path) >= MAX_PIPE_PATH_LENGTH){
+        return 1;
+    }
+    copy_fixed_string(saved_req_pipe, req_pipe_path, MAX_PIPE_PATH_LENGTH);
+    copy_fixed_string(saved_resp_pipe, req_pipe_path, MAX_PIPE_PATH_LENGTH);
+
+    if (unlink(req_pipe_path) != 0 && errno != ENOENT){
+        return 1;
+    }
+    if (mkfifo(req_pipe_path, 0666) != 0){
+        return 1;
+    }
+    if (unlink(resp_pipe_path) != 0 && errno != ENOENT) {
+        unlink(req_pipe_path);
+        return 1;
+    }
+    if (mkfifo(resp_pipe_path, 0666) != 0){
+        unlink(req_pipe_path);
+        return 1;
+    }
+    
+    char connect_msg[sizeof(char) + MAX_PIPE_PATH_LENGTH + MAX_PIPE_PATH_LENGTH + sizeof(unsigned int)];
+    size_t offset = 0;
+
+    connect_msg[offset++] = (char)CONNECT;
+    memcpy(connect_msg + offset, saved_req_pipe, MAX_PIPE_PATH_LENGTH);
+    offset += MAX_PIPE_PATH_LENGTH;
+    memcpy(connect_msg + offset, saved_resp_pipe, MAX_PIPE_PATH_LENGTH);
+    offset += MAX_PIPE_PATH_LENGTH;
+    memcpy(connect_msg + offset, &client_id, sizeof(unsigned int));
+    offset += sizeof(unsigned int);
+
+    int server_fd = open(server_pipe_path, O_WRONLY);
+    if (server_fd == -1){
+        unlink(req_pipe_path);
+        unlink(resp_pipe_path);
+        return 1;
+    }
+
+    int write_ok = write_all(server_fd, connect_msg, offset);
+    close(server_fd);
+    if (write_ok != 1){
+        unlink(req_pipe_path);
+        unlink(resp_pipe_path);
+        return 1;
+    }
+
+    req_fd = open(req_pipe_path, O_WRONLY);
+    if (req_fd == -1){
+        unlink(req_pipe_path);
+        unlink(resp_pipe_path);
+        return 1;
+    }
+
+    resp_fd = open(resp_pipe_path, O_RDONLY);
+    if (resp_fd == -1) {
+        close(req_fd);
+        req_fd = -1;
+        unlink(req_pipe_path);
+        unlink(resp_pipe_path);
+        return 1;
+    }
+
+    char result = 1;
+    size_t num_servers = 0, ram = 0, disk = 0;
+    double cpus = 0.0;
+
+    if (read_all(resp_fd, &result, sizeof(char)) != 1
+    || read_all(resp_fd, &num_servers, sizeof(size_t)) != 1
+    || read_all(resp_fd, &ram, sizeof(size_t)) != 1
+    || read_all(resp_fd, &disk, sizeof(size_t)) != 1
+    || read_all(resp_fd, &cpus, sizeof(double)) != 1
+    || result != 0) {
+        close(req_fd);
+        close(resp_fd);
+        req_fd = -1;
+        resp_fd = -1;
+        unlink(req_pipe_path);
+        unlink(resp_pipe_path);
+        return 1;
+    }
+
+    pretty_print_cloud_specs(num_servers, ram, disk, cpus);
+    return 0;
+}
 
 void pretty_print_cloud_specs(size_t num_servers, size_t ram, size_t disk, double cpus) {
     printf("╔══════════════════════════════════════════╗\n");

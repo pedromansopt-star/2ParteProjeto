@@ -128,7 +128,7 @@ int main(int argc, char **argv){
     // Garantia defensiva de terminação de string
     req_pipe[MAX_PIPE_PATH_LENGTH - 1] = '\0';
     resp_pipe[MAX_PIPE_PATH_LENGTH - 1] = '\0';
-
+    
     }
     close(FIFO_file);
     unlink(FIFO_regis);
