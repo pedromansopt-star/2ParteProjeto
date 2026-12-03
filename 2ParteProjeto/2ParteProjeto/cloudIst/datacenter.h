@@ -62,14 +62,12 @@ void datacenter_destroy(DataCenter *dc);
  *
  * @param dc Pointer to Datacenter being configured.
  * @param resources Pointer to resources of every PC on the Datacenter.
- * @param input_path VM and Reserve configuration file
- * @param num_workers Maximum number of config files processed concurrently.
  * @param local_cores Number of local machine cores selected for CloudIST.
  *
  * @return 0 on success.
  * @return 1 on error.
  */
-int datacenter_run(DataCenter *dc, size_t num_servers, Resources *resources, char * input_dir, size_t num_workers, size_t local_cores);
+int datacenter_run(DataCenter *dc, size_t num_servers, Resources *resources, size_t local_cores);
 
 /**
  * Defines a VM for the Data Center
