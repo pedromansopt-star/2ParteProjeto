@@ -1,15 +1,17 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
-#include <signal.h>>
+#include <signal.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <errno.h>
 
 #include "parser.h"
 #include "datacenter.h"
 #include "../common/constants.h"
 #include "../common/filesystem.h"
-#include <fcntl.h>
+
 int main(int argc, char **argv){
     DataCenter dc;
     if(datacenter_init(&dc)) {
@@ -35,17 +37,17 @@ int main(int argc, char **argv){
             parse_size_t_arg(argv[3], &disk) != 0 ||
             parse_double_arg(argv[4], &cpu) != 0 ||
             parse_size_t_arg(argv[5], &num_cores) != 0 ||
-            parse_size_t_arg(argv[7], &max_clients) != 0 ||
+            parse_size_t_arg(argv[6], &max_clients) != 0 ||
             num_cores == 0 || max_clients == 0) {
         fprintf(stderr, "Invalid command line arguments.\n");
         goto cleanup;
     }
 
-    if (argv[6] > MAX_PIPE_PATH_LENGTH || argv[6] == NULL) {
+    if (strlen(argv[7]) == 0 || strlen(argv[7]) >= MAX_PIPE_PATH_LENGTH) {
         fprintf(stderr, "Invalid FIFO_regis name.\n");
         goto cleanup;
     }
-    FIFO_regis = argv[6];
+    FIFO_regis = argv[7];
 
     Resources resources = {
     .ram = ram,
@@ -58,14 +60,11 @@ int main(int argc, char **argv){
         goto cleanup;
     }
 
-    result = 0;
-
-server_start:
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR){
         fprintf(stderr, "Failed to signal sigpipe.\n");
         goto cleanup;
     }
-    if (unlink(FIFO_regis) != 0){
+    if (unlink(FIFO_regis) != 0 && errno != ENOENT){
         fprintf(stderr, "Failed to remove old fifo.\n");
         goto cleanup;
     }
@@ -85,14 +84,16 @@ server_start:
 
     while (1){
         char buffer;
-        int read_res = read_all(FIFO_regis, buffer, sizeof(char));
+        int read_res = read_all(FIFO_file, &buffer, sizeof(char));
 
         if (read_res == 0){
-            close(FIFO_regis);
+            close(FIFO_file);
             FIFO_file = open(FIFO_regis, O_RDONLY);
             if (FIFO_file == -1){
                 fprintf(stderr, "Failed to reopen FIFO.\n");
+                break;
             }
+            continue;
         }
         if (read_res < 0) {
             fprintf(stderr, "Error reading opcode from register pipe.\n");
@@ -131,6 +132,8 @@ server_start:
     }
     close(FIFO_file);
     unlink(FIFO_regis);
+    result = 0;
+
 cleanup:
     // Stop the waiter and release Data Center resources on every exit path.
     datacenter_destroy(&dc);
