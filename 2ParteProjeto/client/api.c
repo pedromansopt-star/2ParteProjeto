@@ -33,7 +33,7 @@ client_id){
         return 1;
     }
     copy_fixed_string(saved_req_pipe, req_pipe_path, MAX_PIPE_PATH_LENGTH);
-    copy_fixed_string(saved_resp_pipe, req_pipe_path, MAX_PIPE_PATH_LENGTH);
+    copy_fixed_string(saved_resp_pipe, resp_pipe_path, MAX_PIPE_PATH_LENGTH);
 
     if (unlink(req_pipe_path) != 0 && errno != ENOENT){
         return 1;
@@ -144,25 +144,6 @@ void print_vm(char * vm_id, char * vm_type_id, size_t server_id, char vm_state) 
                 vm_type_id,
                 server_id,
                 convert_vm_state_to_string((VMState) vm_state));
-}
-
-int cloudIst_connect(char const* req_pipe_path, char const* resp_pipe_path, char const* server_pipe_path, unsigned int client_id) {
-    
-    (void) req_pipe_path;
-    (void) resp_pipe_path;
-    (void) server_pipe_path;
-    (void) client_id;
-
-    //TODO: create pipes and connect to the server through the server_pipe_path
-    printf("Connect: Implement me pls\n");
-
-    // TODO: These values should be initialized with data received from the server
-    size_t num_servers = 0, ram = 0, disk = 0;
-    double cpus = 0.0;
-
-    //Print server's specifications to stdout
-    pretty_print_cloud_specs(num_servers, ram, disk, cpus);
-    return 0;
 }
 
 
