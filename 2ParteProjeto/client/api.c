@@ -29,6 +29,21 @@ static void copy_fixed_string(char *dst, const char *src, size_t size) {
 int cloudIst_connect (char const *req_pipe_path, char const
 *resp_pipe_path, char const *server_pipe_path, unsigned int
 client_id){
+
+    if (req_pipe_path == NULL || resp_pipe_path == NULL || server_pipe_path == NULL) {
+        return 1;
+    }
+    if (req_fd != -1 || resp_fd != -1) {
+        return 1;
+    }
+    if (strlen(req_pipe_path) == 0 || strlen(resp_pipe_path) == 0 ||
+        strlen(server_pipe_path) == 0 || strcmp(req_pipe_path, resp_pipe_path) == 0) {
+        return 1;
+    }
+    if (strlen(req_pipe_path) >= MAX_PIPE_PATH_LENGTH || strlen(resp_pipe_path) >= MAX_PIPE_PATH_LENGTH) {
+        return 1;
+    }
+
     if (strlen(req_pipe_path) >= MAX_PIPE_PATH_LENGTH || strlen(resp_pipe_path) >= MAX_PIPE_PATH_LENGTH){
         return 1;
     }
@@ -148,8 +163,26 @@ void print_vm(char * vm_id, char * vm_type_id, size_t server_id, char vm_state) 
 
 
 int cloudIst_disconnect(void){
-    //TODO close pipes
-    printf("Implement me pls\n");
+
+    if (req_fd == -1 || resp_fd == -1) {
+        return 1;
+    }
+    
+    char disconnect = (char)DISCONNECT;
+    int write_ok = write_all(req_fd, &disconnect, sizeof(char));
+    
+    // Fecha e limpa sempre os recursos locais mesmo se envio falhar
+    close(req_fd);
+    close(resp_fd);
+    req_fd = -1;
+    resp_fd = -1;
+
+    unlink(saved_req_pipe);
+    unlink(saved_resp_pipe);
+    if (write_ok !=1) {
+        return 1;
+    }
+    
     return 0;
 }
 
