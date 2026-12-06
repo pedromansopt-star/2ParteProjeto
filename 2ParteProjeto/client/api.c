@@ -26,6 +26,37 @@ static void copy_fixed_string(char *dst, const char *src, size_t size) {
     }
 }
 
+void pretty_print_cloud_specs(size_t num_servers, size_t ram, size_t disk, double cpus) {
+    printf("╔══════════════════════════════════════════╗\n");
+    printf("║         CloudIST - Connected!            ║\n");
+    printf("╠══════════════════════════════════════════╣\n");
+    printf("║                                          ║\n");
+    printf("║  Servers       : %-24zu║\n", num_servers);
+    printf("║  RAM / Server  : %-24zu║\n", ram);
+    printf("║  Disk / Server : %-24zu║\n", disk);
+    printf("║  CPUs / Server : %-24.2f║\n", cpus);
+    printf("║                                          ║\n");
+    printf("╚══════════════════════════════════════════╝\n");
+    printf("\n");
+}
+
+char *convert_vm_state_to_string(VMState state) {
+    switch (state) {
+        case VM_STATE_RESERVED:   return "RESERVED";
+        case VM_STATE_RUNNING:    return "RUNNING";
+        case VM_STATE_TERMINATED: return "TERMINATED";
+        default:                  return "UNKNOWN";
+    }
+}
+
+void print_vm(char * vm_id, char * vm_type_id, size_t server_id, char vm_state) {
+    printf("VM ID : %s | VM Type: %s | Server ID: %zu | State: %s\n",
+                vm_id,
+                vm_type_id,
+                server_id,
+                convert_vm_state_to_string((VMState) vm_state));
+}
+
 int cloudIst_connect (char const *req_pipe_path, char const
 *resp_pipe_path, char const *server_pipe_path, unsigned int
 client_id){
@@ -130,67 +161,65 @@ client_id){
     return 0;
 }
 
-void pretty_print_cloud_specs(size_t num_servers, size_t ram, size_t disk, double cpus) {
-    printf("╔══════════════════════════════════════════╗\n");
-    printf("║         CloudIST - Connected!            ║\n");
-    printf("╠══════════════════════════════════════════╣\n");
-    printf("║                                          ║\n");
-    printf("║  Servers       : %-24zu║\n", num_servers);
-    printf("║  RAM / Server  : %-24zu║\n", ram);
-    printf("║  Disk / Server : %-24zu║\n", disk);
-    printf("║  CPUs / Server : %-24.2f║\n", cpus);
-    printf("║                                          ║\n");
-    printf("╚══════════════════════════════════════════╝\n");
-    printf("\n");
-}
-
-char *convert_vm_state_to_string(VMState state) {
-    switch (state) {
-        case VM_STATE_RESERVED:   return "RESERVED";
-        case VM_STATE_RUNNING:    return "RUNNING";
-        case VM_STATE_TERMINATED: return "TERMINATED";
-        default:                  return "UNKNOWN";
-    }
-}
-
-void print_vm(char * vm_id, char * vm_type_id, size_t server_id, char vm_state) {
-    printf("VM ID : %s | VM Type: %s | Server ID: %zu | State: %s\n",
-                vm_id,
-                vm_type_id,
-                server_id,
-                convert_vm_state_to_string((VMState) vm_state));
-}
-
-
 int cloudIst_disconnect(void){
 
     if (req_fd == -1 || resp_fd == -1) {
         return 1;
     }
-    
+    int ret = 0;
     char disconnect = (char)DISCONNECT;
-    int write_ok = write_all(req_fd, &disconnect, sizeof(char));
-    
-    // Fecha e limpa sempre os recursos locais mesmo se envio falhar
-    close(req_fd);
-    close(resp_fd);
-    req_fd = -1;
-    resp_fd = -1;
-
-    unlink(saved_req_pipe);
-    unlink(saved_resp_pipe);
-    if (write_ok !=1) {
-        return 1;
+    if (write_all(req_fd, &disconnect, sizeof(char)) != 1){
+        ret = 1;
     }
     
-    return 0;
+    // Fecha e limpa sempre os recursos locais mesmo se envio falhar
+    if (close(req_fd) != 0){
+        ret = 1;
+    }
+    if (close(resp_fd) != 0){
+        ret = 1;
+    }
+
+    req_fd = -1;
+    resp_fd = -1;
+    
+    if (unlink(saved_req_pipe) != 0 && errno != ENOENT){
+        ret = 1;
+    }
+    if (unlink(saved_resp_pipe) != 0 && errno != ENOENT){
+        ret = 1;
+    }
+
+
+    
+    return ret;
 }
 
 int cloudIst_define(VMType vm_type) {
-    (void) vm_type;
-    //TODO: send define command to the server (through the request pipe) and wait for the response (through the response pipe)
-    printf("Implement me pls\n");
-    return 0;
+    char define = (char)DEFINE;
+    char id_buf[MAX_STRING_SIZE];
+    char input_buf[MAX_PATH_SIZE];
+    char exec_buf[MAX_PATH_SIZE];
+    
+    copy_fixed_string(id_buf, vm_type.id, MAX_STRING_SIZE);
+    copy_fixed_string(input_buf, vm_type.input_folder, MAX_STRING_SIZE);
+    copy_fixed_string(exec_buf, vm_type.exec_path, MAX_STRING_SIZE);
+
+    if (write_all(req_fd, &define, sizeof(char)) != 1 ||
+    write_all(req_fd, id_buf, MAX_STRING_SIZE) != 1 ||
+    write_all(req_fd, input_buf, MAX_PATH_SIZE) != 1 ||
+    write_all(req_fd, exec_buf, MAX_PATH_SIZE) != 1 ||
+    write_all(req_fd, &vm_type.required.ram, sizeof(size_t)) != 1 ||
+    write_all(req_fd, &vm_type.required.disk, sizeof(size_t)) != 1 ||
+    write_all(req_fd, &vm_type.required.cpu, sizeof(double)) != 1 ) {
+        return 1;
+    }
+
+    char result = 1;
+    if (read_all(resp_fd, &result, sizeof(char)) != 1){
+        return 1;
+    }
+    return (result == 0) ? 0 : 1;
 }
 
 int cloudIst_reserve(Reservation reservation) {
