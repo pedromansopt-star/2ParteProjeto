@@ -223,24 +223,87 @@ int cloudIst_define(VMType vm_type) {
 }
 
 int cloudIst_reserve(Reservation reservation) {
-    (void) reservation;
-    //TODO: send reserve command to the server (through the request pipe) and wait for the response (through the response pipe)
-    printf("Implement me pls\n");
-    return 0;
+    char reserve = (char)RESERVE;
+    char res_id_buf[MAX_STRING_SIZE];
+    copy_fixed_string(res_id_buf, reservation.id, MAX_STRING_SIZE);
+
+    if (write_all(req_fd, &reserve, sizeof(char)) != 1 ||
+    write_all(req_fd, res_id_buf, MAX_STRING_SIZE) != 1 ||
+    write_all(req_fd, &reservation.items_count, sizeof(size_t)) != 1){
+        return 1;
+    }
+
+    for (size_t i = 0; i < reservation.items_count; i++){
+        char vm_type_buf[MAX_STRING_SIZE];
+        copy_fixed_string(vm_type_buf, reservation.items[i].vm_type_id,MAX_STRING_SIZE);
+
+        if (write_all(req_fd, vm_type_buf, MAX_STRING_SIZE) != 1 ||
+        write_all(req_fd, &reservation.items[i].amount, sizeof(size_t)) != 1 ||
+        write_all(req_fd, &reservation.items[i].server_id, sizeof(size_t)) != 1) {
+            return 1;
+        }
+    }
+
+    char result = 1;
+    if (read_all(resp_fd, &result, sizeof(char)) != 1){
+        return 1;
+    }
+
+    return (result == 0) ? 0 : 1;
+
 }
 
 int cloudIst_run(char *reservation_id) {
-    (void) reservation_id;
-    //TODO: send run/arranca command to the server (through the request pipe) and wait for the response (through the response pipe)
-    printf("Implement me pls\n");
-    return 0;
+    char exe = (char)EXE;
+    char res_id_buf[MAX_STRING_SIZE];
+    copy_fixed_string(res_id_buf, reservation_id, MAX_STRING_SIZE);
+
+    if (write_all(req_fd, &exe, sizeof(char)) != 1 ||
+    write_all(req_fd, res_id_buf, MAX_STRING_SIZE) != 1) {
+        return 1;
+    }
+
+    char result = 1;
+    if (read_all(resp_fd, &result, sizeof(char)) != 1){
+        return 1;
+    }
+
+    return (result == 0) ? 0 : 1;
 }
 
 int cloudIst_list_vms() {
-    //TODO: send List command to the server (through the request pipe) and wait for the response (through the response pipe)
-    printf("Implement me pls\n");
+    char list = (char)LIST;
+    if (write_all(req_fd, &list, sizeof(char)) !=1){
+        return 1;
+    }
 
-    //TODO: dont forget to print output to stdout using the format from function print_vm()
+    char result = 1;
+    size_t num_vms = 0;
+    if (read_all(resp_fd, &result, sizeof(char)) != 1 ||
+    read_all(resp_fd, &num_vms, sizeof(char)) != 1 ||
+    result != 0) {
+        return 1;
+    }
+
+    for (size_t i = 0; i <num_vms; i++) {
+        char vm_id[MAX_VM_ID_STRING];
+        char vm_type_id[MAX_STRING_SIZE];
+        int vm_client_id = 0;
+        size_t server_id = 0;
+        char vm_state = 0;
+
+        if (read_all(resp_fd, vm_id, MAX_VM_ID_STRING) != 1 ||
+        read_all(resp_fd, vm_id, MAX_STRING_SIZE) != 1 ||
+        read_all(resp_fd, &vm_client_id, sizeof(int)) != 1 ||
+        read_all(resp_fd, &server_id, sizeof(size_t)) != 1 ||
+        read_all(resp_fd, &vm_state, sizeof(char)) != 1) {
+            return 1;
+        }
+
+        vm_id[MAX_VM_ID_STRING - 1] = '\0';
+        vm_type_id[MAX_STRING_SIZE - 1] = '\0';
+        print_vm(vm_id, vm_type_id, server_id, vm_state);
+    }
     return 0;
 }
 
