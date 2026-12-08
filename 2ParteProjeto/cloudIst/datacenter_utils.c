@@ -230,29 +230,53 @@ int reservation_try_apply(DataCenter *dc, Reservation *reservation) {
 }
 
 
-int datacenter_cleanup_client(DataCenter *dc, int client_id) {
-	while(1) {
-		pthread_mutex_lock(&dc->lock);
-		// Go backwards through the reservations to wait for all VMs to finish, since
-  		// removing reservations from the front of the list will shift the remaining reservations down.
-		size_t i = dc->num_reservations;
-		while (i > 0) {
-			i--;
-			Reservation *res = &dc->reservations[i];
+void datacenter_cleanup_client(DataCenter *dc, int client_id) {
+	pthread_mutex_lock(&dc->lock);
+	// Go backwards through the reservations to wait for all VMs to finish, since
+	// removing reservations from the front of the list will shift the remaining reservations down.
 
-			if (res->client_id ==client_id && res->state == RES_STATE_PENDING); {
-				if(i+1 < dc->num_reservations) {
-					memmove(&dc->reservations[i],
-					&dc->reservations[i+1],
-				(dc->num_reservations - i - 1) * sizeof(Reservation));
+	size_t i = dc->num_reservations;
+	while (i > 0) {
+		i--;
+		Reservation *res = &dc->reservations[i];
+
+		if (res->client_id == client_id && res->state == RES_STATE_PENDING) {
+			for (size_t k = 0; k < res->num_vms; k++) {
+				VM *vm = res->vms[k];
+				if (vm == NULL) {
+					continue;
 				}
-				dc->num_reservations--;
-			}
-		}
-		pthread_mutex_unlock(&dc->lock);
-	}
-}
 
+				Server *server = vm->server;
+				resources_add(&server->available, vm->type->required);
+
+				for (size_t j = 0; j < server->num_hosted_vms; j++) {
+					if (server->hosted_vms[j] == vm) {
+						if (j + 1 < server->num_hosted_vms) {
+							memmove(&server->hosted_vms[j],
+									&server->hosted_vms[j + 1],
+									(server->num_hosted_vms - j - 1) * sizeof(VM *));
+						}
+						server->num_hosted_vms--;
+						break;
+					}
+				}
+
+				free(vm);
+				res->vms[k] = NULL;
+			}
+
+			if (i + 1 < dc->num_reservations) {
+				memmove(&dc->reservations[i],
+						&dc->reservations[i + 1],
+						(dc->num_reservations - i - 1) * sizeof(Reservation));
+			}
+			dc->num_reservations--;
+		}
+	}
+
+	pthread_mutex_unlock(&dc->lock);
+}
 
 Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id, int client_id) {		//adicionndo parâmetro client_id para verificar se dono da reserva é o cliente a arrancar
 	Reservation *res = NULL;
