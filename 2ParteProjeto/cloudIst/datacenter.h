@@ -119,4 +119,14 @@ int datacenter_execute(DataCenter *dc, const char *reservation_id, int client_id
  */
 void datacenter_wait(unsigned int delay_ms);
 
+/**
+ * Handles an active client session over its request and response FIFOs.
+ *
+ * @param dc Pointer to the Data Center.
+ * @param req_pipe Path to the client's request FIFO.
+ * @param resp_pipe Path to the client's response FIFO.
+ * @param client_id Unique identifier of the connected client.
+ */
+void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, unsigned int client_id);
+
 #endif // DATACENTER__H

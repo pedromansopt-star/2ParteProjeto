@@ -11,6 +11,7 @@
 #include "datacenter.h"
 #include "../common/constants.h"
 #include "../common/filesystem.h"
+#include "datacenter_utils.h"
 
 int main(int argc, char **argv){
     DataCenter dc;
@@ -128,6 +129,8 @@ int main(int argc, char **argv){
     // Garantia defensiva de terminação de string
     req_pipe[MAX_PIPE_PATH_LENGTH - 1] = '\0';
     resp_pipe[MAX_PIPE_PATH_LENGTH - 1] = '\0';
+
+    handle_client(&dc, req_pipe, resp_pipe, client_id);    
     
     }
     close(FIFO_file);

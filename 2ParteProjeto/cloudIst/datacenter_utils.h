@@ -132,4 +132,14 @@ const char *vm_state_to_string(VMState state);
  */
 const char *res_state_to_string(ReservationState state);
 
+/**
+ * Removes all pending reservations belonging to a client, returning their
+ * reserved resources to the servers and freeing the associated VMs.
+ * Running reservations and VM types defined by the client are preserved.
+ *
+ * @param dc Pointer to the Data Center.
+ * @param client_id ID of the disconnecting client.
+ */
+void datacenter_cleanup_client(DataCenter *dc, int client_id);
+
 #endif // DATACENTER_UTILS__H

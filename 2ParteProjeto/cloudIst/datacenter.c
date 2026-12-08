@@ -18,6 +18,15 @@
 
 static pthread_mutex_t print_lock = PTHREAD_MUTEX_INITIALIZER;
 
+typedef struct {
+  char vm_id[MAX_VM_ID_STRING];
+  char vm_type_id[MAX_STRING_SIZE];
+  int client_id;
+  size_t server_id;
+  char vm_state;  
+} VMListEntry;
+
+
 void datacenter_printf(const char *format, ...) {
   va_list args;
 
@@ -328,4 +337,231 @@ int datacenter_list(DataCenter *dc) {
 void datacenter_wait(unsigned int delay_ms){
   struct timespec delay = (struct timespec){delay_ms / 1000, (delay_ms % 1000) * 1000000};
   nanosleep(&delay, NULL);
+}
+
+void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, unsigned int client_id){
+  int req_fd = open(req_pipe, O_RDONLY);
+  if (req_fd == -1) {
+    fprintf(stderr, "Faild to open client request pipe\n");
+    return;
+  }
+
+  int resp_fd = open(resp_pipe, O_WRONLY);
+  if (resp_fd == -1){
+    fprintf(stderr, "Faild to open client response pipe\n");
+    close(req_fd);
+    return;
+  }
+
+  pthread_mutex_lock(&dc->lock);
+  size_t num_servers = dc->num_servers;
+  size_t ram = (num_servers > 0) ? dc->servers[0].total.ram : 0;
+  size_t disk = (num_servers > 0) ? dc->servers[0].total.disk : 0;
+  double cpus = (num_servers > 0) ? dc->servers[0].total.cpu : 0.0;
+  pthread_mutex_unlock(&dc->lock);
+
+  char connect_res = 0;
+  if (write_all(resp_fd, &connect_res, sizeof(char)) != 1 ||
+  write_all(resp_fd, &num_servers, sizeof(size_t)) != 1 ||
+  write_all(resp_fd, &ram, sizeof(size_t)) != 1 ||
+  write_all(resp_fd, &disk, sizeof(size_t)) != 1 ||
+  write_all(resp_fd, &cpus, sizeof(double)) != 1){
+    close(req_fd);
+    close(resp_fd);
+    return;
+  }
+
+  int has_reserved = 0;
+
+  while (1) {
+    char opcode = 0;
+    int read_op = read_all(req_fd, &opcode, sizeof(char));
+    if (read_op <= 0){
+      break;
+    }
+
+    if (opcode == (char)DISCONNECT){
+      break;
+    }
+
+    if (opcode == (char)DISCONNECT){
+      break;
+    }
+
+    int write_failed = 0;
+
+    switch ((int)opcode) {
+
+    case DEFINE: {
+      VMType vt = {0};
+      
+      if (read_all(req_fd, vt.id, MAX_STRING_SIZE) != 1 ||
+          read_all(req_fd, vt.input_folder, MAX_PATH_SIZE) != 1 ||
+          read_all(req_fd, vt.exec_path, MAX_PATH_SIZE) != 1 ||
+          read_all(req_fd, &vt.required.ram, sizeof(size_t)) != 1 ||
+          read_all(req_fd, &vt.required.disk, sizeof(size_t)) != 1 ||
+          read_all(req_fd, &vt.required.cpu, sizeof(double)) != 1) {
+            write_failed = 1;
+            break;
+      }
+
+      vt.id[MAX_STRING_SIZE - 1] = '\0';
+      vt.input_folder[MAX_PATH_SIZE - 1] = '\0';
+      vt.exec_path[MAX_PATH_SIZE - 1] = '\0';
+
+      char res = (datacenter_define_VM(dc, &vt) == 0) ? 0 : 1;
+      if (write_all(resp_fd, &res, sizeof(char)) != 1) {
+        write_failed = 1;
+      }
+      break;
+    }
+
+    case RESERVE: {
+      Reservation reservation = {0};
+
+      if (read_all(req_fd, reservation.id, MAX_STRING_SIZE) != 1 ||
+         read_all(req_fd, &reservation.items_count, sizeof(size_t)) != 1) {
+          write_failed = 1;
+          break;
+      }
+      reservation.id[MAX_STRING_SIZE - 1] = '\0';
+
+      int valid_count = (reservation.items_count > 0 && reservation.items_count <= MAX_RESERVATIONS_ITEMS);
+
+      int io_err = 0;
+      for (size_t i = 0; i < reservation.items_count; i++){
+        char tmp_type[MAX_STRING_SIZE];
+        size_t tmp_amount = 0;
+        size_t tmp_server = 0;
+        
+        if (read_all(req_fd, tmp_type, MAX_STRING_SIZE) != 1 ||
+          read_all(req_fd, &tmp_amount, sizeof(size_t)) != 1 ||
+          read_all(req_fd, &tmp_server, sizeof(size_t)) != 1) {
+          io_err = 1;
+          break; 
+        }
+        tmp_type[MAX_STRING_SIZE - 1] = '\0';
+
+        if (valid_count) {
+          memcpy(reservation.items[i].vm_type_id, tmp_type, MAX_STRING_SIZE);
+          reservation.items[i].amount = tmp_amount;
+          reservation.items[i].server_id = tmp_server;
+        }
+      }
+
+      if (io_err) {
+        write_failed = 1;
+        break;
+      }
+
+      char res = 1;
+      if (!has_reserved && valid_count){
+        reservation.client_id = (int)client_id;
+        if (datacenter_reserve(dc, &reservation) == 0){
+          res = 0;
+          has_reserved = 1;
+        }
+      }
+
+      if (write_all(resp_fd, &res, sizeof(char)) != 1){
+        write_failed = 1;
+      }
+      break;
+    }
+
+    case EXE: {
+      char res_id[MAX_STRING_SIZE];
+      if (read_all(req_fd, res_id, MAX_STRING_SIZE) != 1) {
+        write_failed = 1;
+        break;
+      }
+      res_id[MAX_STRING_SIZE - 1] = '\0';
+
+      char res = (datacenter_execute(dc, res_id, (int)client_id) == 0) ? 0 : 1;
+      if (write_all(resp_fd, &res, sizeof(char)) != 1) {
+        write_failed = 1;
+      }
+      break;
+    }
+
+    case LIST: {
+      pthread_mutex_lock(&dc->lock);
+
+      size_t total_vms = 0;
+      for (size_t i = 0; i < dc->num_servers; i++) {
+        total_vms += dc->servers[i].num_hosted_vms;
+      }
+
+      VMListEntry *entries = NULL;
+      int alloc_ok = 1;
+      if (total_vms > 0) {
+        entries = calloc(total_vms, sizeof(VMListEntry));
+        if (entries == NULL) {
+          alloc_ok = 0;
+
+        } else {
+          size_t idx = 0;
+          for (size_t i = 0; i < dc->num_servers; i++) {
+            Server *srv = &dc->servers[i];
+            for (size_t j = 0; j < srv->num_hosted_vms; j++) {
+                VM *vm = srv->hosted_vms[j];
+                snprintf(entries[idx].vm_id, MAX_VM_ID_STRING, "%s", vm->id);
+                snprintf(entries[idx].vm_type_id, MAX_STRING_SIZE, "%s",
+                          vm->type ? vm->type->id : "");
+                entries[idx].client_id = vm->client_id;
+                entries[idx].server_id = srv->id;
+                entries[idx].vm_state = (char)vm->state;
+                idx++;
+            }
+          }
+        }
+      }
+
+      pthread_mutex_unlock(&dc->lock);
+      if (!alloc_ok) {
+          char err_res = 1;
+          size_t zero = 0;
+          if (write_all(resp_fd, &err_res, sizeof(char)) != 1 ||
+              write_all(resp_fd, &zero, sizeof(size_t)) != 1) {
+              write_failed = 1;
+          }
+          break;
+      }
+
+      char ok_res = 0;
+      if (write_all(resp_fd, &ok_res, sizeof(char)) != 1 ||
+          write_all(resp_fd, &total_vms, sizeof(size_t)) != 1) {
+          free(entries);
+          write_failed = 1;
+          break;
+      }
+
+      for (size_t k = 0; k < total_vms; k++) {
+          if (write_all(resp_fd, entries[k].vm_id, MAX_VM_ID_STRING) != 1 ||
+              write_all(resp_fd, entries[k].vm_type_id, MAX_STRING_SIZE) != 1 ||
+              write_all(resp_fd, &entries[k].client_id, sizeof(int)) != 1 ||
+              write_all(resp_fd, &entries[k].server_id, sizeof(size_t)) != 1 ||
+              write_all(resp_fd, &entries[k].vm_state, sizeof(char)) != 1) {
+              write_failed = 1;
+              break;
+          }
+      }
+
+      free(entries);
+      break;
+    }
+    default:
+      fprintf(stderr, "Unknown opcode %d from client %u.\n", (int)opcode, client_id);
+      write_failed = 1;
+      break;
+    }
+
+    if (write_failed){
+      break;
+    }
+  }
+  close(req_fd);
+  close(resp_fd);
+  datacenter_cleanup_client(dc, (int)client_id);
+
 }
