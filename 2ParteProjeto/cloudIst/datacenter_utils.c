@@ -63,8 +63,9 @@ int reservation_validate(DataCenter *dc, Reservation *reservation) {
 	for (size_t i = 0; i < reservation->items_count; i++) {
 		size_t amount = reservation->items[i].amount;
 
-    if (amount == 0 || amount > MAX_RESERVATION_VMS - total_vms) {
-			fprintf(stderr, "Reservation exceeds VM limit or has zero VMs.\n");
+		if (amount == 0 || amount > MAX_RESERVATION_VMS - total_vms) {
+		fprintf(stderr, "Reservation exceeds VM limit or has zero VMs.\n");
+		pthread_mutex_unlock(&dc->lock);
 			return 1;
     }
 
@@ -113,6 +114,7 @@ int reservation_validate(DataCenter *dc, Reservation *reservation) {
 
 	return 0;
 }
+
 
 /* 
  * Must hold reservation_lock and all corresponding server locks before calling 
@@ -228,7 +230,31 @@ int reservation_try_apply(DataCenter *dc, Reservation *reservation) {
 }
 
 
-Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id) {
+int datacenter_cleanup_client(DataCenter *dc, int client_id) {
+	while(1) {
+		pthread_mutex_lock(&dc->lock);
+		// Go backwards through the reservations to wait for all VMs to finish, since
+  		// removing reservations from the front of the list will shift the remaining reservations down.
+		size_t i = dc->num_reservations;
+		while (i > 0) {
+			i--;
+			Reservation *res = &dc->reservations[i];
+
+			if (res->client_id ==client_id && res->state == RES_STATE_PENDING); {
+				if(i+1 < dc->num_reservations) {
+					memmove(&dc->reservations[i],
+					&dc->reservations[i+1],
+				(dc->num_reservations - i - 1) * sizeof(Reservation));
+				}
+				dc->num_reservations--;
+			}
+		}
+		pthread_mutex_unlock(&dc->lock);
+	}
+}
+
+
+Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id, int client_id) {		//adicionndo parâmetro client_id para verificar se dono da reserva é o cliente a arrancar
 	Reservation *res = NULL;
 
 	for (size_t i = 0; i < dc->num_reservations; i++) {
@@ -245,6 +271,11 @@ Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id
 
 	if (res->state != RES_STATE_PENDING) {
 		fprintf(stderr, "Reservation ID %s is not in a pending state.\n", reservation_id);
+		return NULL;
+	}
+
+	if (res->client_id != client_id) {
+		fprintf(stderr, "Reservation I %s does not belong to client.\n", reservation_id);
 		return NULL;
 	}
 

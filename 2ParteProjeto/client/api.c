@@ -202,8 +202,8 @@ int cloudIst_define(VMType vm_type) {
     char exec_buf[MAX_PATH_SIZE];
     
     copy_fixed_string(id_buf, vm_type.id, MAX_STRING_SIZE);
-    copy_fixed_string(input_buf, vm_type.input_folder, MAX_STRING_SIZE);
-    copy_fixed_string(exec_buf, vm_type.exec_path, MAX_STRING_SIZE);
+    copy_fixed_string(input_buf, vm_type.input_folder, MAX_PATH_SIZE);
+    copy_fixed_string(exec_buf, vm_type.exec_path, MAX_PATH_SIZE);
 
     if (write_all(req_fd, &define, sizeof(char)) != 1 ||
     write_all(req_fd, id_buf, MAX_STRING_SIZE) != 1 ||
@@ -280,7 +280,7 @@ int cloudIst_list_vms() {
     char result = 1;
     size_t num_vms = 0;
     if (read_all(resp_fd, &result, sizeof(char)) != 1 ||
-    read_all(resp_fd, &num_vms, sizeof(char)) != 1 ||
+    read_all(resp_fd, &num_vms, sizeof(size_t)) != 1 ||
     result != 0) {
         return 1;
     }
@@ -293,7 +293,7 @@ int cloudIst_list_vms() {
         char vm_state = 0;
 
         if (read_all(resp_fd, vm_id, MAX_VM_ID_STRING) != 1 ||
-        read_all(resp_fd, vm_id, MAX_STRING_SIZE) != 1 ||
+        read_all(resp_fd, vm_type_id, MAX_STRING_SIZE) != 1 ||
         read_all(resp_fd, &vm_client_id, sizeof(int)) != 1 ||
         read_all(resp_fd, &server_id, sizeof(size_t)) != 1 ||
         read_all(resp_fd, &vm_state, sizeof(char)) != 1) {

@@ -110,7 +110,7 @@ int datacenter_list(DataCenter *dc);
  * @return 0 on success.
  * @return 1 on error.
  */
-int datacenter_execute(DataCenter *dc, const char *reservation_id);
+int datacenter_execute(DataCenter *dc, const char *reservation_id, int client_id);
 
 /**
  * Executes a delay command.

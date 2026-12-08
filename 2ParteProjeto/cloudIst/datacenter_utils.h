@@ -42,7 +42,7 @@ int reservation_try_apply(DataCenter *dc, Reservation *reservation);
  * @return Pointer to the Reservation if found and RES_STATE_PENDING.
  * @return NULL if not found or not in RES_STATE_PENDING (error is printed).
  */
-Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id);
+Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id, int client_id); //atualizado para incluir client_id
 
 /**
  * Frees a VM, returns their resources to the corresponding hosting servers,

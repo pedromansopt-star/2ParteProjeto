@@ -199,9 +199,9 @@ int datacenter_reserve(DataCenter *dc, Reservation *reservation) {
     }  
 }
 
-int datacenter_execute(DataCenter *dc, const char *reservation_id) {
+int datacenter_execute(DataCenter *dc, const char *reservation_id, int client_id) {
     pthread_mutex_lock(&dc->lock);
-    Reservation *res = find_pending_reservation(dc, reservation_id);
+    Reservation *res = find_pending_reservation(dc, reservation_id, client_id);
 
     if (!res) {
         pthread_mutex_unlock(&dc->lock);
