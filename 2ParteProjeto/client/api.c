@@ -96,7 +96,8 @@ client_id){
         return 1;
     }
     
-    char connect_msg[sizeof(char) + MAX_PIPE_PATH_LENGTH + MAX_PIPE_PATH_LENGTH + sizeof(unsigned int)];
+    pid_t client_pid = getpid();
+    char connect_msg[sizeof(char) + MAX_PIPE_PATH_LENGTH + MAX_PIPE_PATH_LENGTH + sizeof(unsigned int) + sizeof(pid_t)];
     size_t offset = 0;
 
     connect_msg[offset++] = (char)CONNECT;
@@ -106,6 +107,8 @@ client_id){
     offset += MAX_PIPE_PATH_LENGTH;
     memcpy(connect_msg + offset, &client_id, sizeof(unsigned int));
     offset += sizeof(unsigned int);
+    memcpy(connect_msg + offset, &client_pid, sizeof(pid_t));
+    offset += sizeof(pid_t);
 
     int server_fd = open(server_pipe_path, O_WRONLY);
     if (server_fd == -1){
@@ -229,6 +232,7 @@ int cloudIst_reserve(Reservation reservation) {
 
     if (write_all(req_fd, &reserve, sizeof(char)) != 1 ||
     write_all(req_fd, res_id_buf, MAX_STRING_SIZE) != 1 ||
+    write_all(req_fd, &reservation.timeout, sizeof(unsigned int)) != 1 ||
     write_all(req_fd, &reservation.items_count, sizeof(size_t)) != 1){
         return 1;
     }

@@ -15,6 +15,12 @@ typedef enum {
   NOOP = 7
 } Opcode;
 
+typedef enum {
+    TIMEOUT_NOME = 0,
+    TIMIOUT_SIGTERM_SENT = 1,
+    TIMEOUT_SIGKILL_SENT = 2
+} TimeoutState; 
+
 typedef struct {
     size_t ram;  // RAM in GB
     size_t disk; // Disk Space in GB
@@ -81,6 +87,12 @@ typedef struct Reservation {
     size_t running_vms;                           
     ReservationState state;                         // State of the reservation.
     int client_id;
+    unsigned int timeout;
+    pid_t client_pid;
+    struct timespec start_time;
+    struct timespec sigterm_time;
+    TimeoutState timeout_state;
+    
 } Reservation;
 
 #endif // COMMON_H

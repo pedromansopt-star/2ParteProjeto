@@ -127,6 +127,6 @@ void datacenter_wait(unsigned int delay_ms);
  * @param resp_pipe Path to the client's response FIFO.
  * @param client_id Unique identifier of the connected client.
  */
-void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, unsigned int client_id);
+void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, unsigned int client_id, pid_t client_pid);
 
 #endif // DATACENTER__H

@@ -339,7 +339,7 @@ void datacenter_wait(unsigned int delay_ms){
   nanosleep(&delay, NULL);
 }
 
-void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, unsigned int client_id){
+void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, unsigned int client_id, pid_t client_pid){
   int req_fd = open(req_pipe, O_RDONLY);
   if (req_fd == -1) {
     fprintf(stderr, "Faild to open client request pipe\n");
@@ -420,7 +420,8 @@ void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, 
       Reservation reservation = {0};
 
       if (read_all(req_fd, reservation.id, MAX_STRING_SIZE) != 1 ||
-         read_all(req_fd, &reservation.items_count, sizeof(size_t)) != 1) {
+          read_all(req_fd, &reservation.timeout, sizeof(unsigned int)) != 1 ||
+          read_all(req_fd, &reservation.items_count, sizeof(size_t)) != 1) {
           write_failed = 1;
           break;
       }
@@ -457,6 +458,7 @@ void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, 
       char res = 1;
       if (!has_reserved && valid_count){
         reservation.client_id = (int)client_id;
+        reservation.client_pid = client_pid;  
         if (datacenter_reserve(dc, &reservation) == 0){
           res = 0;
           has_reserved = 1;

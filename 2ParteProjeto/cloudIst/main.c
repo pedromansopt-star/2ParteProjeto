@@ -18,6 +18,7 @@ typedef struct {
     char req_pipe[MAX_PIPE_PATH_LENGTH];
     char resp_pipe[MAX_PIPE_PATH_LENGTH];
     unsigned int client_id;
+    pid_t client_pid;
 } SessionRequest;
 
 typedef struct {
@@ -128,7 +129,7 @@ static void *worker_theread(void * arg) {
         if (session_queue_pop(args->queue, &req) != 0) {
             break;
         }
-        handle_client(args->dc, req.req_pipe, req.resp_pipe, req.client_id);
+        handle_client(args->dc, req.req_pipe, req.resp_pipe, req.client_id, req.client_pid);
     }
 
     return NULL;
@@ -268,12 +269,15 @@ int main(int argc, char **argv){
     char req_pipe[MAX_PIPE_PATH_LENGTH];
     char resp_pipe[MAX_PIPE_PATH_LENGTH];
     unsigned int client_id;
+    pid_t client_pid;
 
     int r1 = read_all(FIFO_file, req_pipe, MAX_PIPE_PATH_LENGTH);
     int r2 = (r1 == 1) ? read_all(FIFO_file, resp_pipe, MAX_PIPE_PATH_LENGTH) : r1;
     int r3 = (r2 == 1) ? read_all(FIFO_file, &client_id, sizeof(unsigned int)) : r2;
-    if (r3 != 1) {
-        if (r3 == 0) {
+    int r4 = (r3 == 1) ? read_all(FIFO_file, &client_pid, sizeof(pid_t)) : r3;
+
+    if (r4 != 1) {
+        if (r4 == 0) {
             // Cliente fechou a meio da mensagem; reabrir FIFO para o próximo
             close(FIFO_file);
             FIFO_file = open(FIFO_regis, O_RDONLY);
@@ -295,6 +299,7 @@ int main(int argc, char **argv){
     memcpy(req.req_pipe, req_pipe, MAX_PIPE_PATH_LENGTH);
     memcpy(req.resp_pipe, resp_pipe, MAX_PIPE_PATH_LENGTH);
     req.client_id = client_id;
+    req.client_pid = client_pid;
 
     if (session_queue_push(&queue, &req) != 0){
         break;
