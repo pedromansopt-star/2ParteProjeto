@@ -59,7 +59,7 @@ static int session_queue_init(SessionQueue *q, size_t capacity) {
         free(q->buffer);
         return 1;
     }
-    if (pthread_cond_init8(&q->not_empty, NULL) != 0) {
+    if (pthread_cond_init(&q->not_empty, NULL) != 0) {
         pthread_cond_destroy(&q->not_full);
         pthread_mutex_destroy(&q->lock);
         free(q->buffer);

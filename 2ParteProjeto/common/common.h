@@ -2,6 +2,7 @@
 #define COMMON__H
 #include <stddef.h>
 #include <sys/types.h>
+#include <time.h>
 
 #include "constants.h"
 
