@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -307,17 +308,18 @@ Reservation *find_pending_reservation(DataCenter *dc, const char *reservation_id
 }
 
 void vm_destroy(DataCenter *dc, pid_t term_vm) {
-	VM * vm_to_destroy = NULL;
+	VM *vm_to_destroy = NULL;
+	pid_t timed_out_client_pid = 0;
 
 	pthread_mutex_lock(&dc->lock);
 
-	for(size_t i = 0; i < dc->num_reservations; i++) {
+	for (size_t i = 0; i < dc->num_reservations; i++) {
 		Reservation *reservation = &dc->reservations[i];
 
-		for(size_t k = 0; k < reservation->num_vms; k++) {
+		for (size_t k = 0; k < reservation->num_vms; k++) {
 			VM *vm = reservation->vms[k];
 
-			if(vm == NULL || vm->pid != term_vm)
+			if (vm == NULL || vm->pid != term_vm)
 				continue;
 
 			vm_to_destroy = vm;
@@ -332,9 +334,17 @@ void vm_destroy(DataCenter *dc, pid_t term_vm) {
 			reservation->vms[k] = NULL;
 			reservation->running_vms--;
 
-			if(reservation->running_vms == 0)
+			if (reservation->running_vms == 0) {
+				if (reservation->timeout_state != TIMEOUT_NONE ) {
+					timed_out_client_pid = reservation->client_pid;
+				}
 				reservation_destroy(dc, reservation);
+			}
+			break;
 		}
+
+		if (vm_to_destroy != NULL)
+			break;
 	}
 
 	if (vm_to_destroy == NULL) {
@@ -343,18 +353,13 @@ void vm_destroy(DataCenter *dc, pid_t term_vm) {
 	}
 
 	Server *server = vm_to_destroy->server;
-
-	// Return the VM resources back to the hosting server.
 	resources_add(&server->available, vm_to_destroy->type->required);
 
-	// Remove the VM from the server's hosted VM list.
 	for (size_t j = 0; j < server->num_hosted_vms; j++) {
 		if (server->hosted_vms[j] == vm_to_destroy) {
-			// Shift the remaining VMs one position to the left.
 			memmove(&server->hosted_vms[j],
-							&server->hosted_vms[j + 1],
-							(server->num_hosted_vms - j - 1) * sizeof(VM *));
-
+			        &server->hosted_vms[j + 1],
+			        (server->num_hosted_vms - j - 1) * sizeof(VM *));
 			server->num_hosted_vms--;
 			break;
 		}
@@ -363,7 +368,13 @@ void vm_destroy(DataCenter *dc, pid_t term_vm) {
 	pthread_mutex_unlock(&dc->lock);
 
 	free(vm_to_destroy);
-}
+
+	if (timed_out_client_pid > 0) {
+		if (kill(timed_out_client_pid, SIGUSR1) != 0 && errno != ESRCH) {
+			perror("Failed to send SIGUSR1 to client");
+		}
+	}
+}	
 
 void reservation_destroy(DataCenter *dc, Reservation *reservation) {
 	if(reservation->running_vms != 0)
@@ -495,6 +506,11 @@ void spawn_vm_child(DataCenter *dc, VM *vm, const char *vm_dir) {
 		_exit(1);
 	}
 	close(null_fd);
+	
+	if(setpgid(0,0) != 0) {
+		fprintf(stderr, "Failure to set VM process group\n");
+		_exit(1);
+	}
 
 	execlp("cpulimit",
 					"cpulimit",
@@ -528,6 +544,7 @@ int spawn_all_vms(DataCenter *dc, Reservation *res) {
 				spawn_vm_child(dc, vm, vm_dir); // does not return
 		} else {
 				vm->pid = pid;
+				setpgid(pid, pid);
 				vm->state = VM_STATE_RUNNING;
 		}
 	}

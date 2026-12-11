@@ -6,6 +6,7 @@
 #include <time.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -40,39 +41,85 @@ void datacenter_printf(const char *format, ...) {
 
   pthread_mutex_unlock(&print_lock);
 }
+static double elapsed_seconds(struct timespec start, struct timespec end) {
+    return (double)(end.tv_sec - start.tv_sec) +
+           (double)(end.tv_nsec - start.tv_nsec) / 1e9;
+}
+
+static void datacenter_check_timeouts(DataCenter *dc) {
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+    return;
+  }
+
+  pthread_mutex_lock(&dc->lock);
+
+  for (size_t i = 0; i < dc->num_reservations; i++) {
+    Reservation *res = &dc->reservations[i];
+    if (res->state != RES_STATE_RUNNING) {
+        continue;
+    }
+
+    if (res->timeout_state == TIMEOUT_NONE) {
+       if (elapsed_seconds(res->start_time, now) >= (double)res->timeout) {
+          for (size_t k = 0; k < res->num_vms; k++) {
+              VM *vm = res->vms[k];
+              if (vm != NULL && vm->state == VM_STATE_RUNNING && vm->pid > 0) {
+              kill(-vm->pid, SIGTERM);
+            }
+          }
+
+          res->sigterm_time = now;
+          res->timeout_state = TIMEOUT_SIGTERM_SENT;
+        }
+      } else if (res->timeout_state == TIMEOUT_SIGTERM_SENT) {
+      if (elapsed_seconds(res->sigterm_time, now) >= 2.0) {
+          for (size_t k = 0; k < res->num_vms; k++) {
+              VM *vm = res->vms[k];
+              if (vm != NULL && vm->state == VM_STATE_RUNNING && vm->pid > 0) {
+                kill(-vm->pid, SIGKILL);
+              }
+          }
+          res->timeout_state = TIMEOUT_SIGKILL_SENT;
+      }
+    }
+  }
+
+  pthread_mutex_unlock(&dc->lock);
+}
 
 void * datacenter_vm_wait_thread(void *arg) {
   DataCenter *dc = (DataCenter *) arg;
 
   while (1) {
-    // Read running under the same lock used when shutdown changes it.
-    pthread_mutex_lock(&dc->lock);
-    int should_stop = !dc->running;
-    pthread_mutex_unlock(&dc->lock);
+      pthread_mutex_lock(&dc->lock);
+      int should_stop = !dc->running;
+      pthread_mutex_unlock(&dc->lock);
 
-    if (should_stop)
-      break;
+      if (should_stop)
+        break;
 
-    int wstatus = 0;
-    pid_t term_pid = waitpid(-1, &wstatus, 0);
+      while (1) {
+        int wstatus = 0;
+        pid_t term_pid = waitpid(-1, &wstatus, WNOHANG);
 
-    if (term_pid == -1 && errno == EINTR)
-      continue;
+        if (term_pid == -1 && errno == EINTR)
+          continue;
 
-    if (term_pid > 0) {
-      vm_destroy(dc, term_pid);
-    } else if (errno == ECHILD) {
-      // No child is available; pause to avoid spinning while the waiter is idle.
-      // There's a better way to do this, but it requires more complex synchronization.
-      sleep(1);
-    } else {
-      perror("Failed to wait for VM");
-      sleep(1);
+        if (term_pid > 0) {
+          vm_destroy(dc, term_pid);
+          continue;
+        }
+
+        break;
+      }
+
+      datacenter_check_timeouts(dc);
+
+      struct timespec poll_delay = { .tv_sec = 0, .tv_nsec = 100000000L };
+      nanosleep(&poll_delay, NULL);
     }
-  }
 
-  // Go backwards through the reservations to wait for all VMs to finish, since
-  // removing reservations from the front of the list will shift the remaining reservations down.
   size_t i = dc->num_reservations;
   while (i > 0) {
     i--;
@@ -223,7 +270,10 @@ int datacenter_execute(DataCenter *dc, const char *reservation_id, int client_id
         pthread_mutex_unlock(&dc->lock);
         return 1;
     }
-
+    if (clock_gettime(CLOCK_MONOTONIC, &res->start_time) != 0){
+        fprintf(stderr, "clock_gettime faild\n");
+    }
+    res->timeout_state = TIMEOUT_NONE;
     res->state = RES_STATE_RUNNING;
 
     pthread_mutex_unlock(&dc->lock);
@@ -377,10 +427,6 @@ void handle_client(DataCenter *dc, const char *req_pipe, const char *resp_pipe, 
     char opcode = 0;
     int read_op = read_all(req_fd, &opcode, sizeof(char));
     if (read_op <= 0){
-      break;
-    }
-
-    if (opcode == (char)DISCONNECT){
       break;
     }
 

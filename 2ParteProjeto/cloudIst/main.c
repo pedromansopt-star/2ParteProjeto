@@ -71,10 +71,15 @@ static int session_queue_init(SessionQueue *q, size_t capacity) {
 static void session_queue_shutdown(SessionQueue *q) {
     pthread_mutex_lock(&q->lock);
     q->shutdown = 1;
-    
     pthread_cond_broadcast(&q->not_empty);
     pthread_cond_broadcast(&q->not_full);
     pthread_mutex_unlock(&q->lock);
+}
+
+static void session_queue_destroy(SessionQueue *q) {
+    pthread_cond_destroy(&q->not_empty);
+    pthread_cond_destroy(&q->not_full);
+    pthread_mutex_destroy(&q->lock);
     free(q->buffer);
 }
 

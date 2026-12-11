@@ -16,10 +16,10 @@ typedef enum {
 } Opcode;
 
 typedef enum {
-    TIMEOUT_NOME = 0,
-    TIMIOUT_SIGTERM_SENT = 1,
+    TIMEOUT_NONE = 0,
+    TIMEOUT_SIGTERM_SENT = 1,
     TIMEOUT_SIGKILL_SENT = 2
-} TimeoutState; 
+} TimeoutState;
 
 typedef struct {
     size_t ram;  // RAM in GB

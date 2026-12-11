@@ -12,6 +12,12 @@
 
 void run_commands(int);
 
+static volatile sig_atomic_t timed_out = 0;
+
+static void handle_sigusr1(int sig) {
+    (void)sig;
+    timed_out = 1;
+}
 int main(int argc, char **argv){
     if (argc != 5 && argc != 6) {
         fprintf(stderr, "Usage: %s <client_id> <request_pipe_path> <response_pipe_path> <register_pipe_path> [.conf_file]\n", argv[0]);
@@ -45,13 +51,31 @@ int main(int argc, char **argv){
         fprintf(stderr, "client_id must be a number. Got: %s instead.\n", argv[1]);
         return 1;
     }
+
     client_id = (unsigned int) parsed_long;
-    
+    struct sigaction sa = {0};
+    sa.sa_handler = handle_sigusr1;
+    sigemptyset(&sa.sa_mask);
+
+    sa.sa_flags = 0;
+
+    if (sigaction(SIGUSR1, &sa, NULL) != 0) {
+        perror("Failed to install SIGUSR1 handler");
+        if (input_fd != STDIN_FILENO) {
+            close(input_fd);
+        }
+        return 1;
+    }
+
     if (cloudIst_connect(req_pipe_path, resp_pipe_path, register_pipe_path, client_id)) {
         return 1;
     }
 
     run_commands(input_fd);
+
+    if (timed_out) {
+        fprintf(stderr, "Error: Reservation exceeded timeout and was terminated by server.\n");
+    }
 
     int ret = 0;
 
@@ -74,6 +98,10 @@ void run_commands(int fd) {
         }
 
     while (1) {
+        if (timed_out) {
+            break;
+        }
+
         if (fd == STDIN_FILENO) {
             printf("> ");
             fflush(stdout);
@@ -82,15 +110,16 @@ void run_commands(int fd) {
         ParsedCommand cmd = {0};
         parse_cmd(fd, &cmd);
 
-        if (cmd.type == EOC)
+        if (timed_out || cmd.type == EOC) {
             break;
-        
-        if (cmd.type == CMD_INVALID)
-            continue;
+        }
 
-        if (send_command(&cmd)) {
-           //EOC and CMD_INVALID should not be passed to send_command
-           break;
+        if (cmd.type == CMD_INVALID) {
+            continue;
+        }
+
+        if (send_command(&cmd) || timed_out) {
+            break;
         }
     }
 }
